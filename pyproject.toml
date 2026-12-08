@@ -4,5 +4,6 @@ version = "0.1.0"
 description = "API de chamados de suporte com Flask"
 requires-python = ">=3.12"
 dependencies = [
+    "flasgger>=0.9.7.1",
     "flask>=3.1.3",
 ]

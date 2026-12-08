@@ -4,7 +4,7 @@
 
 ## Objetivo
 
-Cadastrar, listar e consultar chamados de suporte por identificador usando Flask. O `uv` gerencia o ambiente e as dependências. Os chamados ficam em memória até o servidor ser reiniciado.
+Cadastrar, listar, consultar, atualizar e excluir chamados de suporte usando Flask. Os chamados ficam em memória até o servidor ser reiniciado.
 
 ## Requisitos
 
@@ -31,14 +31,24 @@ A aplicação ficará disponível em `http://localhost:5000` (no Codespaces, abr
 
 ## Endpoints
 
-| Método | Rota | Resposta JSON |
+| Método | Rota | Resposta |
 | --- | --- | --- |
 | `GET` | `/` | `200` com a mensagem `API de chamados em funcionamento`. |
-| `POST` | `/chamados` | `201` com os campos enviados, um `id` inteiro e único durante a execução e o `status` inicial `aberto`. |
+| `POST` | `/chamados` | `201` com o chamado criado, seu `id` e o `status` inicial `aberto`. |
 | `GET` | `/chamados` | `200` com a lista de chamados ou `[]` se a lista estiver vazia. |
-| `GET` | `/chamados/{id}` | `200` com o chamado correspondente ou `404` com `{"mensagem": "Chamado não encontrado"}` para um ID inexistente. |
+| `GET` | `/chamados/{chamado_id}` | `200` com o chamado correspondente ou `404` se o ID for inexistente. |
+| `PUT` | `/chamados/{chamado_id}` | `200` com o chamado atualizado e o mesmo `id`, ou `404` se o ID for inexistente. |
+| `DELETE` | `/chamados/{chamado_id}` | `204` sem corpo ou `404` se o ID for inexistente. |
 
-As respostas usam `Content-Type: application/json`.
+Use o `id` retornado no cadastro para consultar, atualizar ou excluir um chamado. Um ID inexistente retorna `404` com `{"mensagem": "Chamado não encontrado"}`.
+
+Envie `titulo`, `descricao`, `solicitante` e `prioridade` em JSON no `POST`. No `PUT`, envie esses quatro campos e `status`.
+
+## Documentação e testes
+
+- Swagger UI para consultar os exemplos e executar as rotas com **Try it out** e **Execute**. [Abrir Swagger UI](http://localhost:5000/apidocs/)
+- Especificação Swagger 2.0 gerada pelo Flasgger. [Abrir especificação JSON](http://localhost:5000/apispec_1.json)
+- Roteiro do CRUD com os dados enviados e as respostas observadas. [Consultar TESTES.md](TESTES.md)
 
 ## Exemplo de cadastro
 
@@ -46,9 +56,9 @@ As respostas usam `Content-Type: application/json`.
 curl -i -X POST http://localhost:5000/chamados \
   -H 'Content-Type: application/json' \
   -d '{
-    "titulo": "Impressora sem conexão",
-    "descricao": "A impressora do laboratório não aparece na rede.",
-    "solicitante": "Ana",
+    "titulo": "Wi-Fi instável no laboratório",
+    "descricao": "A conexão cai durante as aulas.",
+    "solicitante": "Marina",
     "prioridade": "media"
   }'
 ```
@@ -57,20 +67,20 @@ O primeiro cadastro após iniciar o servidor retorna `201 Created` com o corpo a
 
 ```json
 {
-  "titulo": "Impressora sem conexão",
-  "descricao": "A impressora do laboratório não aparece na rede.",
-  "solicitante": "Ana",
+  "titulo": "Wi-Fi instável no laboratório",
+  "descricao": "A conexão cai durante as aulas.",
+  "solicitante": "Marina",
   "prioridade": "media",
   "id": 1,
   "status": "aberto"
 }
 ```
 
-Para listar os chamados e consultar o chamado recém-criado, use os comandos abaixo.
+Para consultar um chamado específico, troque `ID_DO_CHAMADO` pelo valor de `id` retornado no cadastro.
 
 ```bash
 curl -i http://localhost:5000/chamados
-curl -i http://localhost:5000/chamados/1
+curl -i http://localhost:5000/chamados/ID_DO_CHAMADO
 ```
 
 ## Estrutura do projeto
@@ -81,5 +91,6 @@ curl -i http://localhost:5000/chamados/1
 ├── pyproject.toml   # Configuração do projeto e dependências
 ├── uv.lock          # Versões das dependências
 ├── .gitignore       # Arquivos ignorados pelo Git
+├── TESTES.md        # Resultados do roteiro no Swagger UI
 └── README.md        # Este arquivo
 ```
