@@ -1,72 +1,53 @@
-# Testes do CRUD de chamados
+# Registro de Testes Manuais — CRUD Persistido em SQLite (Swagger UI)
 
-Roteiro executado em 7 de dezembro de 2026 pela Swagger UI (`/apidocs/`) no Firefox, com os botões **Try it out** e **Execute** acionados via WebDriver. O servidor iniciou com a memória vazia e permaneceu em execução durante os testes. Os IDs `1` e `2` foram obtidos das respostas de cadastro.
-
-Na primeira abertura, o navegador registrou o erro de JavaScript `None is not defined` na inicialização do Flasgger. Após corrigir a configuração e reiniciar o servidor, a Swagger UI carregou as seis operações e a especificação Swagger 2.0 respondeu com `200` em `/apispec_1.json`.
-
-## Resultados
-
-| Passo | Operação executada | Resultado esperado | Status e resultado observados | Conclusão |
-| --- | --- | --- | --- | --- |
-| 1 | `GET /chamados` | `200` e lista vazia. | `200` com o corpo `[]`. | Sucesso |
-| 2 | `POST /chamados` duas vezes | `201` nos dois cadastros, IDs distintos e status `aberto`. | `201` nos dois cadastros. O chamado do Wi-Fi recebeu `id: 1` e o do teclado recebeu `id: 2`, ambos com status `aberto`. | Sucesso |
-| 3 | `GET /chamados` | `200` com os dois chamados. | `200` com uma lista que contém os chamados `1` e `2` com os dados do cadastro. | Sucesso |
-| 4 | `GET /chamados/1` e `GET /chamados/2` | `200` e os dados do chamado consultado. | `200` nas duas consultas. O ID `1` retornou o chamado do Wi-Fi e o ID `2` retornou o do teclado. | Sucesso |
-| 5 | `PUT /chamados/1` | `200` com o primeiro chamado atualizado e o mesmo ID. | `200` com `id: 1` e os cinco campos enviados, incluindo status `em andamento` e prioridade `alta`. | Sucesso |
-| 6 | `GET /chamados/1` e `GET /chamados/2` | `200` nas duas consultas, com o primeiro chamado atualizado e o segundo preservado. | `200` nas duas consultas. O chamado `1` retornou todos os valores da atualização. O chamado `2` retornou os mesmos dados do cadastro. | Sucesso |
-| 7 | `DELETE /chamados/1` | `204` sem corpo. | `204` com zero bytes no corpo da resposta. | Sucesso |
-| 8 | `GET /chamados/1` | `404` com mensagem JSON de chamado não encontrado. | `404` com `{"mensagem": "Chamado não encontrado"}`. | Sucesso |
-| 9 | `GET /chamados` | `200` com apenas o segundo chamado. | `200` com uma lista que contém somente o chamado `2`. | Sucesso |
-| 10 | `PUT /chamados/102`, `DELETE /chamados/102` e `GET /chamados` | `404` na atualização e na exclusão. A listagem deve continuar com o segundo chamado intacto. | `404` nas duas operações, ambas com `{"mensagem": "Chamado não encontrado"}`. A listagem retornou `200` com apenas o chamado `2` e todos os dados do cadastro. | Sucesso |
-
-A rota inicial `GET /` também retornou `200` com `{"mensagem": "API de chamados em funcionamento"}` pela Swagger UI.
-
-## JSON enviado
-
-### Passo 2 — Cadastro do chamado do Wi-Fi
-
+## 1. Cadastro de chamados e persistência após reinício da API
+- **Operação executada:** `POST /chamados` (cadastro de dois chamados), reinício do servidor Flask e consulta via `GET /chamados` e `GET /chamados/{id}`
+- **JSON enviado (Chamado 1):**
 ```json
 {
-  "titulo": "Wi-Fi instável no laboratório",
-  "descricao": "A conexão cai durante as aulas.",
-  "solicitante": "Marina",
+  "titulo": "Impressora sem conexão",
+  "descricao": "A impressora do laboratório não aparece na rede.",
+  "solicitante": "Ana",
   "prioridade": "media"
 }
 ```
-
-### Passo 2 — Cadastro do chamado do teclado
-
+- **JSON enviado (Chamado 2):**
 ```json
 {
-  "titulo": "Teclado com falha no laboratório",
-  "descricao": "Algumas teclas do computador 07 pararam de responder.",
-  "solicitante": "Lucas",
-  "prioridade": "baixa"
-}
-```
-
-### Passo 5 — Atualização do chamado do Wi-Fi
-
-```json
-{
-  "titulo": "Wi-Fi do laboratório em manutenção",
-  "descricao": "A equipe está testando outro ponto de acesso.",
-  "solicitante": "Marina Silva",
-  "status": "em andamento",
+  "titulo": "Projetor sem sinal",
+  "descricao": "O projetor da sala 2 não exibe imagem pelo cabo HDMI.",
+  "solicitante": "Carlos",
   "prioridade": "alta"
 }
 ```
+- **Resultado esperado:** Status `201` com `"status": "aberto"` em ambos os cadastros; após reiniciar a API, `GET /chamados` retorna `200` com os registros preservados e `GET /chamados/{id}` retorna `200` para cada ID criado.
+- **Status e resultado observados:** Status `201` na criação de ambos os chamados com `"status": "aberto"`; após reiniciar o Flask, os registros continuaram salvos no SQLite e foram consultados com sucesso (`200`) na listagem e por ID.
+- **Indicação de sucesso ou falha:** Sucesso.
 
-### Passo 10 — Tentativa de atualizar o ID inexistente
-
-O ID `102` foi escolhido depois de conferir os IDs retornados nos cadastros.
-
+## 2. Atualização de chamado e persistência após reinício
+- **Operação executada:** `PUT /chamados/{id_1}`, reinício do servidor Flask e consulta via `GET /chamados/{id_1}` e `GET /chamados/{id_2}`
+- **JSON enviado:**
 ```json
 {
-  "titulo": "Cabos de rede para reposição",
-  "descricao": "Os cabos do laboratório precisam ser repostos.",
-  "solicitante": "Marina",
-  "status": "aberto",
-  "prioridade": "baixa"
+  "titulo": "Impressora sem conexão - atualizado",
+  "descricao": "Cabo de rede substituído e teste realizado.",
+  "solicitante": "Ana",
+  "prioridade": "alta",
+  "status": "em andamento"
 }
 ```
+- **Resultado esperado:** Status `200` na atualização, preservando o ID; após reiniciar a API, `GET /chamados/{id_1}` exibe os dados atualizados (`200`) e `GET /chamados/{id_2}` permanece inalterado (`200`).
+- **Status e resultado observados:** Status `200` na atualização; após reiniciar a API, o primeiro chamado manteve os valores atualizados e o segundo permaneceu sem alterações.
+- **Indicação de sucesso ou falha:** Sucesso.
+
+## 3. Exclusão de chamado e persistência após reinício
+- **Operação executada:** `DELETE /chamados/{id_1}`, reinício do servidor Flask, `GET /chamados/{id_1}` e `GET /chamados`
+- **Resultado esperado:** Status `204` sem corpo na exclusão; após reiniciar a API, `GET /chamados/{id_1}` retorna `404` com mensagem JSON e `GET /chamados` retorna `200` apenas com o segundo chamado.
+- **Status e resultado observados:** Status `204` sem corpo na remoção; após reiniciar a API, consultar o ID excluído retornou `404` e a listagem exibiu apenas o segundo chamado.
+- **Indicação de sucesso ou falha:** Sucesso.
+
+## 4. Consulta, atualização e exclusão de ID inexistente
+- **Operação executada:** `GET /chamados/9999`, `PUT /chamados/9999` e `DELETE /chamados/9999`
+- **Resultado esperado:** Status `404` em todas as operações com ID inexistente, sem alterar os registros existentes no banco.
+- **Status e resultado observados:** Status `404` em `GET`, `PUT` e `DELETE` para ID inexistente, preservando o registro restante no banco.
+- **Indicação de sucesso ou falha:** Sucesso.

@@ -1,56 +1,51 @@
-from threading import Lock
-
 from flask import Flask, request
 from flasgger import Swagger
+from pathlib import Path
+from db import init_app, get_db
 
 app = Flask(__name__)
 
-# O Swagger UI espera um objeto na configuração de autenticação.
-app.config["SWAGGER"] = {"auth": {}}
+# criar uma pasta para salvar o banco de dados
+Path(app.instance_path).mkdir(parents=True, exist_ok=True)
+# colocar o nome dessa pasta + arquivo de bd no config["DATABASE"]
+app.config["DATABASE"] = str(Path(app.instance_path) / "chamados.sqlite")
+# iniciar a nossa aplicação registrando o banco de dados
+init_app(app)
 
-Swagger(
-    app,
-    template={
-        "swagger": "2.0",
-        "info": {
-            "title": "API de Chamados de Suporte",
-            "version": "0.1.0",
-            "description": "Projeto da disciplina ADS0021.",
-        },
-        "consumes": ["application/json"],
-        "produces": ["application/json"],
-        "definitions": {
-            "Chamado": {
-                "type": "object",
-                "properties": {
-                    "id": {"type": "integer", "example": 1},
-                    "titulo": {"type": "string", "example": "Wi-Fi instável no laboratório"},
-                    "descricao": {"type": "string", "example": "A conexão cai durante as aulas."},
-                    "solicitante": {"type": "string", "example": "Marina"},
-                    "status": {"type": "string", "example": "aberto"},
-                    "prioridade": {"type": "string", "example": "media"},
-                },
-            },
-        },
-    },
-)
+# Criar a interface de documentação da API
+swagger = Swagger(app, template={
+    "swagger": "2.0",
+    "info": {
+        "title": "API de chamados",
+        "version": "0.1",
+        "description": "Projeto da disciplina ADS0021"
+    }
+})
 
-# Os chamados ficam em memória enquanto a API está em execução.
-chamados = []
-proximo_id = 1
-bloqueio_chamados = Lock()
-CAMPOS_EDITAVEIS = ("titulo", "descricao", "solicitante", "status", "prioridade")
+
+def validar_dados(dados, campos):
+    if not isinstance(dados, dict):
+        return "Envie um objeto JSON"
+    for campo in campos:
+        valor = dados.get(campo, None)
+        if not isinstance(valor, str) or not valor.strip():
+            return f"O campo {campo} está vazio. Por favor, preencha"
+    return None
+
+
+"""
+ROTAS da aplicação:
+"""
 
 
 @app.get("/")
 def inicio():
-    """Verificar se a API está funcionando
-    Retorna uma mensagem para confirmar que a API está no ar.
+    """Rota inicial da aplicação
+    Verifica se a API está em funcionamento.
     ---
-    tags: [Sistema]
     responses:
       200:
-        description: API de chamados em funcionamento.
+        description: API em funcionamento
     """
     return {
         "mensagem": "API de chamados em funcionamento"
@@ -60,9 +55,8 @@ def inicio():
 @app.post("/chamados")
 def create_chamado():
     """Cadastrar chamado
-    Cadastra um chamado de suporte com um novo ID e o status inicial aberto.
+    Esta rota cadastra os chamados no banco de dados SQLite.
     ---
-    tags: [Chamados]
     parameters:
       - name: dados
         in: body
@@ -73,99 +67,106 @@ def create_chamado():
           properties:
             titulo:
               type: string
-              example: Wi-Fi instável no laboratório
+              example: Impressora sem conexão
             descricao:
               type: string
-              example: A conexão cai durante as aulas.
+              example: A impressora não aparece na rede.
             solicitante:
               type: string
-              example: Marina
+              example: Ana
             prioridade:
               type: string
               example: media
     responses:
       201:
-        description: Chamado cadastrado com ID e status aberto.
-        schema:
-          $ref: '#/definitions/Chamado'
+        description: Chamado criado
       400:
-        description: O corpo deve conter um objeto JSON válido.
-      415:
-        description: Envie o corpo com Content-Type application/json.
+        description: Dados inválidos ou campo obrigatório vazio
     """
-    global proximo_id
+    dados = request.get_json(silent=True)
+    # validar os dados
+    erro = validar_dados(dados, ["titulo", "descricao", "solicitante", "prioridade"])
 
-    chamado = request.get_json()
-    if not isinstance(chamado, dict):
-        return {"mensagem": "Envie os dados do chamado em um objeto JSON"}, 400
+    if erro:
+        return {"mensagem": erro}, 400
 
-    with bloqueio_chamados:
-        chamado["id"] = proximo_id
-        chamado["status"] = "aberto"
-        chamados.append(chamado)
-        proximo_id += 1
+    # salvar no banco de dados
+    db = get_db()
 
-    return chamado, 201
+    with db:
+        cursor = db.execute(
+            "INSERT INTO chamados (titulo, descricao, solicitante, prioridade) "
+            "VALUES (?, ?, ?, ?)",
+            (
+                dados["titulo"].strip(),
+                dados["descricao"].strip(),
+                dados["solicitante"].strip(),
+                dados["prioridade"].strip(),
+            )
+        )
+
+    chamado = db.execute(
+        "SELECT * FROM chamados WHERE id = ?",
+        (cursor.lastrowid,)
+    ).fetchone()
+
+    return dict(chamado), 201
 
 
 @app.get("/chamados")
 def get_chamados():
     """Listar chamados
-    Retorna os chamados cadastrados em memória, em uma lista que pode estar vazia.
+    Consulta o banco de dados e retorna todos os chamados cadastrados.
     ---
-    tags: [Chamados]
     responses:
       200:
-        description: Lista de chamados. Retorna um array vazio quando não há registros.
-        schema:
-          type: array
-          items:
-            $ref: '#/definitions/Chamado'
+        description: Lista de chamados
     """
-    with bloqueio_chamados:
-        return chamados.copy(), 200
+    db = get_db()
+    linhas = db.execute("SELECT * FROM chamados").fetchall()
+    return [dict(linha) for linha in linhas], 200
 
 
 @app.get("/chamados/<int:chamado_id>")
 def get_chamados_by_id(chamado_id):
-    """Consultar chamado pelo ID
-    Busca um chamado de suporte pelo identificador retornado no cadastro.
+    """Consultar chamado por ID
+    Retorna o chamado correspondente ao ID informado.
     ---
-    tags: [Chamados]
     parameters:
       - name: chamado_id
         in: path
         type: integer
         required: true
-        description: Identificador do chamado.
+        description: Identificador do chamado
     responses:
       200:
-        description: Chamado encontrado.
-        schema:
-          $ref: '#/definitions/Chamado'
+        description: Chamado encontrado
       404:
-        description: Chamado não encontrado.
+        description: Chamado não encontrado
     """
-    with bloqueio_chamados:
-        for chamado in chamados:
-            if chamado["id"] == chamado_id:
-                return chamado, 200
+    db = get_db()
+    chamado = db.execute(
+        "SELECT * FROM chamados WHERE id = ?",
+        (chamado_id,)
+    ).fetchone()
 
-    return {"mensagem": "Chamado não encontrado"}, 404
+    if chamado is None:
+        return {"mensagem": "Chamado não encontrado"}, 404
+
+    return dict(chamado), 200
 
 
 @app.put("/chamados/<int:chamado_id>")
-def update_chamado(chamado_id):
+def update_chamados(chamado_id):
     """Atualizar chamado
-    Atualiza título, descrição, solicitante, status e prioridade e mantém o ID do chamado.
+    Atualiza título, descrição, solicitante, prioridade e status preservando o ID.
     ---
-    tags: [Chamados]
     parameters:
       - name: chamado_id
         in: path
         type: integer
         required: true
-        description: Identificador do chamado.
+        description: Identificador do chamado
       - name: dados
         in: body
         required: true
@@ -175,13 +176,13 @@ def update_chamado(chamado_id):
           properties:
             titulo:
               type: string
-              example: Wi-Fi do laboratório em manutenção
+              example: Impressora sem conexão
             descricao:
               type: string
-              example: A equipe está testando outro ponto de acesso.
+              example: A impressora não aparece na rede.
             solicitante:
               type: string
-              example: Marina Silva
+              example: Ana
             status:
               type: string
               example: em andamento
@@ -190,56 +191,83 @@ def update_chamado(chamado_id):
               example: alta
     responses:
       200:
-        description: Chamado atualizado com o mesmo ID.
-        schema:
-          $ref: '#/definitions/Chamado'
+        description: Chamado atualizado
       400:
-        description: Envie um objeto JSON com os cinco campos editáveis.
+        description: Dados inválidos ou campo obrigatório vazio
       404:
-        description: Chamado não encontrado.
+        description: Chamado não encontrado
     """
     dados = request.get_json(silent=True)
+    erro = validar_dados(
+        dados,
+        ["titulo", "descricao", "solicitante", "prioridade", "status"]
+    )
 
-    with bloqueio_chamados:
-        for indice, chamado in enumerate(chamados):
-            if chamado["id"] != chamado_id:
-                continue
+    if erro:
+        return {"mensagem": erro}, 400
 
-            if not isinstance(dados, dict) or not all(
-                campo in dados for campo in CAMPOS_EDITAVEIS
-            ):
-                return {"mensagem": "Envie os cinco campos editáveis em JSON"}, 400
+    db = get_db()
+    chamado_existente = db.execute(
+        "SELECT * FROM chamados WHERE id = ?",
+        (chamado_id,)
+    ).fetchone()
 
-            alteracoes = {campo: dados[campo] for campo in CAMPOS_EDITAVEIS}
-            atualizado = {**chamado, **alteracoes}
-            chamados[indice] = atualizado
-            return atualizado, 200
+    if chamado_existente is None:
+        return {"mensagem": "Chamado não encontrado"}, 404
 
-    return {"mensagem": "Chamado não encontrado"}, 404
+    with db:
+        db.execute(
+            "UPDATE chamados "
+            "SET titulo = ?, descricao = ?, solicitante = ?, prioridade = ?, status = ? "
+            "WHERE id = ?",
+            (
+                dados["titulo"].strip(),
+                dados["descricao"].strip(),
+                dados["solicitante"].strip(),
+                dados["prioridade"].strip(),
+                dados["status"].strip(),
+                chamado_id,
+            )
+        )
+
+    chamado_atualizado = db.execute(
+        "SELECT * FROM chamados WHERE id = ?",
+        (chamado_id,)
+    ).fetchone()
+
+    return dict(chamado_atualizado), 200
 
 
 @app.delete("/chamados/<int:chamado_id>")
 def delete_chamado(chamado_id):
     """Excluir chamado
-    Remove o chamado da lista em memória pelo identificador informado.
+    Exclui um chamado do banco de dados sem retornar corpo.
     ---
-    tags: [Chamados]
     parameters:
       - name: chamado_id
         in: path
         type: integer
         required: true
-        description: Identificador do chamado.
+        description: Identificador do chamado
     responses:
       204:
-        description: Chamado excluído com sucesso. A resposta tem corpo vazio.
+        description: Chamado removido com sucesso
       404:
-        description: Chamado não encontrado.
+        description: Chamado não encontrado
     """
-    with bloqueio_chamados:
-        for indice, chamado in enumerate(chamados):
-            if chamado["id"] == chamado_id:
-                chamados.pop(indice)
-                return "", 204
+    db = get_db()
+    chamado_existente = db.execute(
+        "SELECT * FROM chamados WHERE id = ?",
+        (chamado_id,)
+    ).fetchone()
 
-    return {"mensagem": "Chamado não encontrado"}, 404
+    if chamado_existente is None:
+        return {"mensagem": "Chamado não encontrado"}, 404
+
+    with db:
+        db.execute(
+            "DELETE FROM chamados WHERE id = ?",
+            (chamado_id,)
+        )
+
+    return "", 204
